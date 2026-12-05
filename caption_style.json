@@ -1,0 +1,11 @@
+{
+  "font": "Noto Sans Telugu",
+  "font_size": 14,
+  "font_color": "&H00FFFFFF",
+  "outline_color": "&H80000000",
+  "outline": 2,
+  "shadow": 0,
+  "alignment": 2,
+  "margin_v": 120,
+  "_help": "Caption style for render.py --style-config. Colors are ASS hex (&HAABBGGRR). alignment: 2 = bottom center. margin_v: pixels from the bottom. font must cover Telugu glyphs - run: python src/qc.py --font <fontfile> --text <your text>"
+}
