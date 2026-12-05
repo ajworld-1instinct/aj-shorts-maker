@@ -12,10 +12,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Naturalness tuning: a slightly slower rate and small pitch lift read
+# much less robotic for narration. Override per call if needed.
 EDGE_VOICES = {
-    "te": "te-IN-ShrutiNeural",        # female narrator
-    "te-female": "te-IN-ShrutiNeural",
-    "te-male": "te-IN-MohanNeural",
+    "te": ("te-IN-ShrutiNeural", "-5%", "+2Hz"),   # female narrator
+    "te-female": ("te-IN-ShrutiNeural", "-5%", "+2Hz"),
+    "te-male": ("te-IN-MohanNeural", "-5%", "+0Hz"),
+    "en": ("en-IN-PrabhatNeural", "-3%", "+0Hz"),  # Indian English male
+    "en-male": ("en-IN-PrabhatNeural", "-3%", "+0Hz"),
+    "en-female": ("en-IN-NeerjaExpressiveNeural", "+0%", "+0Hz"),
 }
 ESPEAK_LANGS = {"te": "te", "te-female": "te", "te-male": "te", "en": "en"}
 PIPER_MODEL_URL = ("https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
@@ -26,11 +31,13 @@ def _synth_edge(text: str, language: str, out_path: Path) -> bool:
     """edge-tts neural voice (needs internet). Returns True on success."""
     if shutil.which("edge-tts") is None:
         return False
-    voice = EDGE_VOICES.get(language)
-    if voice is None:
+    voice_cfg = EDGE_VOICES.get(language)
+    if voice_cfg is None:
         return False
+    voice, rate, pitch = voice_cfg
     proc = subprocess.run(
-        ["edge-tts", "--voice", voice, "--text", text, "--write-media", str(out_path)],
+        ["edge-tts", "--voice", voice, f"--rate={rate}", f"--pitch={pitch}",
+         "--text", text, "--write-media", str(out_path)],
         capture_output=True, text=True)
     return proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0
 
@@ -58,7 +65,7 @@ def _synth_piper(text: str, model_path: Path, out_path: Path) -> bool:
 def synthesize(text: str, language: str = "te", out_path=None,
                piper_model: str = "voices/en_US-lessac-medium.onnx") -> Path:
     """Synthesize text to speech. Telugu: edge-tts -> espeak-ng fallback.
-    English: Piper -> espeak-ng fallback. Fails loudly if all engines fail.
+    English: edge-tts -> Piper -> espeak-ng fallback. Fails loudly if all fail.
     edge-tts writes mp3; espeak-ng and Piper write wav.
     """
     out_path = Path(out_path) if out_path else Path("voice.wav")
@@ -67,7 +74,8 @@ def synthesize(text: str, language: str = "te", out_path=None,
         engines = [("edge-tts", lambda: _synth_edge(text, language, out_path)),
                    ("espeak-ng", lambda: _synth_espeak(text, language, out_path))]
     else:
-        engines = [("piper", lambda: _synth_piper(text, Path(piper_model), out_path)),
+        engines = [("edge-tts", lambda: _synth_edge(text, language, out_path)),
+                   ("piper", lambda: _synth_piper(text, Path(piper_model), out_path)),
                    ("espeak-ng", lambda: _synth_espeak(text, "en", out_path))]
     for name, run in engines:
         if run():
@@ -85,7 +93,7 @@ def main():
     p.add_argument("--text", help="Text to speak (or use --text-file)")
     p.add_argument("--text-file", help="UTF-8 text file to speak")
     p.add_argument("--language", default="te",
-                   help="te / te-male / te-female / en (default: te)")
+                   help="te / te-male / te-female / en / en-male / en-female (default: te)")
     p.add_argument("--out", help="Output audio path (mp3 for edge-tts, wav otherwise)")
     args = p.parse_args()
 
