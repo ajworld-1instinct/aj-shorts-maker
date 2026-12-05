@@ -128,7 +128,7 @@ def download(job_id):
     job = JOBS.get(job_id)
     if not job or job["status"] != "done":
         return "not ready", 404
-    return send_file(str(WORK / job_id / job["out"]), as_attachment=True)
+    return send_file((WORK / job_id / job["out"]).resolve(), as_attachment=True)
 
 
 if __name__ == "__main__":
