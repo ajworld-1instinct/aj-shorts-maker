@@ -91,8 +91,7 @@ def render(audio_path, srt_path=None, out_path="short.mp4", background=None,
                        f"Alignment={style['alignment']},MarginV={style['margin_v']}")
         filters.append(f"subtitles='{_srt_filter_path(srt_path)}':force_style='{force_style}'")
 
-    cmd += ["-filter_complex", ",".join(filters),
-            "-map", "0:v", "-map", "1:a",
+    cmd += ["-vf", ",".join(filters),
             "-c:v", "libx264", "-preset", "fast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k",
             "-shortest", str(out_path)]
