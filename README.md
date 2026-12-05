@@ -18,6 +18,7 @@ Built for the AJ World Talks YouTube channel, and reusable by anyone making Telu
 - Voice: free Telugu neural TTS (edge-tts) with espeak-ng offline fallback (`src/voice.py`).
 - QC rails: audio / font / frame checks that stop the run instead of shipping a broken Short (`src/qc.py`).
 - v0.3 started - `src/images.py`: instant gradient backgrounds (Pillow) + optional local AI images (diffusers).
+- v0.3 web UI - `src/app.py`: paste text, pick a voice, render and download a Short in the browser (Flask).
 - v0.2 (next) - Music generation with ACE-Step (Apache 2.0) built in.
 
 ## Quick start (v0.1)
