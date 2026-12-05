@@ -12,6 +12,25 @@ from pathlib import Path
 W, H = 1080, 1920
 
 
+def _font_covers(font_path: Path, text: str) -> bool:
+    """True if the font can render every character of the text (no tofu)."""
+    try:
+        from fontTools.ttLib import TTFont
+        cmap = TTFont(str(font_path)).getBestCmap()
+        return all(ch.isspace() or ord(ch) in cmap for ch in text)
+    except Exception:
+        return False
+
+
+# Telugu-capable fonts to try, in order
+TELUGU_FONT_CANDIDATES = [
+    "fonts/NotoSansTelugu-Variable.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansTelugu-Regular.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansTelugu-Regular.ttf",
+]
+
+
 def gradient_background(out_path, text: str = "", size=(W, H),
                         top=(20, 20, 60), bottom=(90, 30, 120),
                         font_path: str = None, font_size: int = 90) -> Path:
@@ -28,13 +47,25 @@ def gradient_background(out_path, text: str = "", size=(W, H),
         img.paste(tuple(int(top[c] + (bottom[c] - top[c]) * t) for c in range(3)),
                   (0, y, w, y + 1))
 
+    font = None
     if text:
         draw = ImageDraw.Draw(img)
-        font = None
-        if font_path and Path(font_path).is_file():
-            font = ImageFont.truetype(font_path, font_size)
-        else:
-            font = ImageFont.load_default()
+        candidates = ([font_path] if font_path else []) + TELUGU_FONT_CANDIDATES
+        for cand in candidates:
+            if cand and Path(cand).is_file() and _font_covers(Path(cand), text):
+                font = ImageFont.truetype(cand, font_size)
+                break
+        if font is None:
+            # Pillow's default font covers Latin only; use it only if it fits
+            try:
+                default = ImageFont.load_default()
+                default.getbbox(text)
+                font = default
+            except Exception:
+                print("Background text skipped - no font covers it", file=sys.stderr)
+                text = ""
+
+    if text and font:
         # simple word wrap
         words, lines, line = text.split(), [], ""
         for word in words:
