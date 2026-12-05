@@ -1,10 +1,13 @@
 """voice.py - free text-to-speech voices (ported from aj-video-factory).
 
-AJ Shorts Maker v0.2-prep. Free voices only:
-- Telugu: edge-tts neural voices (te-IN-MohanNeural / te-IN-ShrutiNeural),
-  free, no API key, needs internet. Offline fallback: espeak-ng.
-- English: Piper (local, open source) when installed, else espeak-ng.
+AJ Shorts Maker v0.3. Free voices only:
+- edge-tts neural voices, free, no API key, needs internet.
+  Offline fallback: espeak-ng. English also has a Piper local option.
 Fails loudly if every engine fails - never a silent track.
+
+Voice direction (AJ, 2026-12-05): deep, serious male narration for
+explainers is the DEFAULT in every language. Female variants stay
+available in the same tuned style via the -female keys.
 """
 import argparse
 import shutil
@@ -12,26 +15,52 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Naturalness tuning: a slightly slower rate and small pitch lift read
-# much less robotic for narration. Override per call if needed.
+# Naturalness tuning: a slightly slower rate reads less robotic; male
+# narration also gets a small pitch drop for a deeper, serious tone,
+# female variants a small pitch lift. Override per call if needed.
+MALE_TUNING = ("-5%", "-2Hz")
+FEMALE_TUNING = ("-5%", "+2Hz")
+
 EDGE_VOICES = {
-    "te": ("te-IN-ShrutiNeural", "-5%", "+2Hz"),   # female narrator
-    "te-female": ("te-IN-ShrutiNeural", "-5%", "+2Hz"),
-    "te-male": ("te-IN-MohanNeural", "-5%", "+0Hz"),
-    "en": ("en-IN-PrabhatNeural", "-3%", "+0Hz"),  # Indian English male
-    "en-male": ("en-IN-PrabhatNeural", "-3%", "+0Hz"),
-    "en-female": ("en-IN-NeerjaExpressiveNeural", "+0%", "+0Hz"),
+    # Defaults: deep male narration
+    "te": ("te-IN-MohanNeural",) + MALE_TUNING,
+    "en": ("en-IN-PrabhatNeural",) + MALE_TUNING,
+    "hi": ("hi-IN-MadhurNeural",) + MALE_TUNING,
+    "ta": ("ta-IN-ValluvarNeural",) + MALE_TUNING,
+    "kn": ("kn-IN-GaganNeural",) + MALE_TUNING,
+    "ml": ("ml-IN-MidhunNeural",) + MALE_TUNING,
+    # Explicit male keys (same voices as the defaults)
+    "te-male": ("te-IN-MohanNeural",) + MALE_TUNING,
+    "en-male": ("en-IN-PrabhatNeural",) + MALE_TUNING,
+    "hi-male": ("hi-IN-MadhurNeural",) + MALE_TUNING,
+    "ta-male": ("ta-IN-ValluvarNeural",) + MALE_TUNING,
+    "kn-male": ("kn-IN-GaganNeural",) + MALE_TUNING,
+    "ml-male": ("ml-IN-MidhunNeural",) + MALE_TUNING,
+    # Female options, same tuned style
+    "te-female": ("te-IN-ShrutiNeural",) + FEMALE_TUNING,
+    "en-female": ("en-IN-NeerjaExpressiveNeural",) + FEMALE_TUNING,
+    "hi-female": ("hi-IN-SwaraNeural",) + FEMALE_TUNING,
+    "ta-female": ("ta-IN-PallaviNeural",) + FEMALE_TUNING,
+    "kn-female": ("kn-IN-SapnaNeural",) + FEMALE_TUNING,
+    "ml-female": ("ml-IN-SobhanaNeural",) + FEMALE_TUNING,
 }
-ESPEAK_LANGS = {"te": "te", "te-female": "te", "te-male": "te", "en": "en"}
+ESPEAK_LANGS = {
+    "te": "te", "en": "en", "hi": "hi", "ta": "ta", "kn": "kn", "ml": "ml",
+}
 PIPER_MODEL_URL = ("https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
                    "en/en_US/lessac/medium/en_US-lessac-medium.onnx")
+
+
+def _base_lang(language: str) -> str:
+    """'te-male' -> 'te'."""
+    return language.split("-", 1)[0]
 
 
 def _synth_edge(text: str, language: str, out_path: Path) -> bool:
     """edge-tts neural voice (needs internet). Returns True on success."""
     if shutil.which("edge-tts") is None:
         return False
-    voice_cfg = EDGE_VOICES.get(language)
+    voice_cfg = EDGE_VOICES.get(language) or EDGE_VOICES.get(_base_lang(language))
     if voice_cfg is None:
         return False
     voice, rate, pitch = voice_cfg
@@ -46,8 +75,9 @@ def _synth_espeak(text: str, language: str, out_path: Path) -> bool:
     """espeak-ng offline fallback (robotic but always works)."""
     if shutil.which("espeak-ng") is None:
         return False
+    voice = ESPEAK_LANGS.get(_base_lang(language), "en")
     proc = subprocess.run(
-        ["espeak-ng", "-v", ESPEAK_LANGS.get(language, "en"), "-w", str(out_path), text],
+        ["espeak-ng", "-v", voice, "-w", str(out_path), text],
         capture_output=True, text=True)
     return proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0
 
@@ -64,19 +94,15 @@ def _synth_piper(text: str, model_path: Path, out_path: Path) -> bool:
 
 def synthesize(text: str, language: str = "te", out_path=None,
                piper_model: str = "voices/en_US-lessac-medium.onnx") -> Path:
-    """Synthesize text to speech. Telugu: edge-tts -> espeak-ng fallback.
-    English: edge-tts -> Piper -> espeak-ng fallback. Fails loudly if all fail.
-    edge-tts writes mp3; espeak-ng and Piper write wav.
+    """Synthesize text to speech. edge-tts first (deep male narration default),
+    then espeak-ng fallback; English also tries Piper before espeak-ng.
+    Fails loudly if all fail. edge-tts writes mp3; espeak-ng and Piper write wav.
     """
     out_path = Path(out_path) if out_path else Path("voice.wav")
-    engines = []
-    if language.startswith("te"):
-        engines = [("edge-tts", lambda: _synth_edge(text, language, out_path)),
-                   ("espeak-ng", lambda: _synth_espeak(text, language, out_path))]
-    else:
-        engines = [("edge-tts", lambda: _synth_edge(text, language, out_path)),
-                   ("piper", lambda: _synth_piper(text, Path(piper_model), out_path)),
-                   ("espeak-ng", lambda: _synth_espeak(text, "en", out_path))]
+    engines = [("edge-tts", lambda: _synth_edge(text, language, out_path))]
+    if _base_lang(language) == "en":
+        engines.append(("piper", lambda: _synth_piper(text, Path(piper_model), out_path)))
+    engines.append(("espeak-ng", lambda: _synth_espeak(text, language, out_path)))
     for name, run in engines:
         if run():
             print(f"Voice synthesized with {name}: {out_path}")
@@ -88,12 +114,14 @@ def synthesize(text: str, language: str = "te", out_path=None,
 
 def main():
     p = argparse.ArgumentParser(
-        description="Free TTS: Telugu edge-tts (+ espeak-ng fallback), English Piper (+ espeak-ng)."
+        description="Free TTS: edge-tts deep male narration (default) + female options, "
+                    "espeak-ng fallback. Languages: te en hi ta kn ml."
     )
     p.add_argument("--text", help="Text to speak (or use --text-file)")
     p.add_argument("--text-file", help="UTF-8 text file to speak")
     p.add_argument("--language", default="te",
-                   help="te / te-male / te-female / en / en-male / en-female (default: te)")
+                   help="te en hi ta kn ml (deep male default), or <lang>-male / "
+                        "<lang>-female (default: te)")
     p.add_argument("--out", help="Output audio path (mp3 for edge-tts, wav otherwise)")
     args = p.parse_args()
 
