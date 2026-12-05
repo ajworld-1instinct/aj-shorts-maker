@@ -12,11 +12,13 @@ A free, open-source pipeline that turns Telugu lyrics or text into ready-to-uplo
 AJ World Talks channel kosam rojuvaree Shorts production ni easy cheyadaniki.
 Built for the AJ World Talks YouTube channel, and reusable by anyone making Telugu Shorts.
 
-## Features (roadmap)
+## Features
 
-- v0.1 - Existing audio + lyrics -> synchronized captions -> rendered Short (FFmpeg). **(current milestone)**
-- v0.2 - Music generation with ACE-Step (Apache 2.0) built in.
-- v0.3 - Image/background generation + simple web UI.
+- v0.1 DONE - `python src/pipeline.py --audio X --lyrics Y --out Z.mp4`: captions + 1080x1920 render (FFmpeg). No audio? `--lyrics` alone narrates the text with voice.py first.
+- Voice: free Telugu neural TTS (edge-tts) with espeak-ng offline fallback (`src/voice.py`).
+- QC rails: audio / font / frame checks that stop the run instead of shipping a broken Short (`src/qc.py`).
+- v0.3 started - `src/images.py`: instant gradient backgrounds (Pillow) + optional local AI images (diffusers).
+- v0.2 (next) - Music generation with ACE-Step (Apache 2.0) built in.
 
 ## Quick start (v0.1)
 
