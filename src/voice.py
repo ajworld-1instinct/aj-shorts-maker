@@ -18,8 +18,18 @@ from pathlib import Path
 # Naturalness tuning: a slightly slower rate reads less robotic; male
 # narration also gets a small pitch drop for a deeper, serious tone,
 # female variants a small pitch lift. Override per call if needed.
-MALE_TUNING = ("-5%", "-2Hz")
-FEMALE_TUNING = ("-5%", "+2Hz")
+MALE_TUNING = ("-2%", "-1Hz")      # round-2 approved: near-natural rate
+FEMALE_TUNING = ("-2%", "+2Hz")
+
+# Per-series delivery styles on the SAME voice: (rate, pitch, volume) deltas
+# added to the voice tuning. One signature voice per language, mood varies.
+STYLES = {
+    "default":        (0, 0, 0),
+    "news-serious":   (0, -1, 0),
+    "devotional-soft": (-8, -3, -10),
+    "kids-fun":       (+8, +5, +5),
+    "dramatic":       (-6, -4, +10),
+}
 
 EDGE_VOICES = {
     # Defaults: deep male narration
@@ -56,7 +66,17 @@ def _base_lang(language: str) -> str:
     return language.split("-", 1)[0]
 
 
-def _synth_edge(text: str, language: str, out_path: Path) -> bool:
+def _pct(v: str) -> int:
+    return int(v.replace("%", "").replace("Hz", "").replace("+", ""))
+
+
+def _styled(rate: str, pitch: str, style: str):
+    """Apply a style preset to a voice's base rate/pitch. Returns (rate, pitch, volume)."""
+    dr, dp, dv = STYLES.get(style, STYLES["default"])
+    return f"{_pct(rate) + dr:+d}%", f"{_pct(pitch) + dp:+d}Hz", f"{dv:+d}%"
+
+
+def _synth_edge(text: str, language: str, out_path: Path, style: str = "default") -> bool:
     """edge-tts neural voice (needs internet). Returns True on success."""
     if shutil.which("edge-tts") is None:
         return False
@@ -64,8 +84,10 @@ def _synth_edge(text: str, language: str, out_path: Path) -> bool:
     if voice_cfg is None:
         return False
     voice, rate, pitch = voice_cfg
+    rate, pitch, volume = _styled(rate, pitch, style)
     proc = subprocess.run(
         ["edge-tts", "--voice", voice, f"--rate={rate}", f"--pitch={pitch}",
+         f"--volume={volume}",
          "--text", text, "--write-media", str(out_path)],
         capture_output=True, text=True)
     return proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0
@@ -92,14 +114,14 @@ def _synth_piper(text: str, model_path: Path, out_path: Path) -> bool:
     return proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0
 
 
-def synthesize(text: str, language: str = "te", out_path=None,
+def synthesize(text: str, language: str = "te", out_path=None, style: str = "default",
                piper_model: str = "voices/en_US-lessac-medium.onnx") -> Path:
     """Synthesize text to speech. edge-tts first (deep male narration default),
     then espeak-ng fallback; English also tries Piper before espeak-ng.
     Fails loudly if all fail. edge-tts writes mp3; espeak-ng and Piper write wav.
     """
     out_path = Path(out_path) if out_path else Path("voice.wav")
-    engines = [("edge-tts", lambda: _synth_edge(text, language, out_path))]
+    engines = [("edge-tts", lambda: _synth_edge(text, language, out_path, style))]
     if _base_lang(language) == "en":
         engines.append(("piper", lambda: _synth_piper(text, Path(piper_model), out_path)))
     engines.append(("espeak-ng", lambda: _synth_espeak(text, language, out_path)))
@@ -122,6 +144,8 @@ def main():
     p.add_argument("--language", default="te",
                    help="te en hi ta kn ml (deep male default), or <lang>-male / "
                         "<lang>-female (default: te)")
+    p.add_argument("--style", default="default", choices=sorted(STYLES),
+                   help="delivery mood on the same voice (default: default)")
     p.add_argument("--out", help="Output audio path (mp3 for edge-tts, wav otherwise)")
     args = p.parse_args()
 
@@ -134,7 +158,7 @@ def main():
     if not text:
         sys.exit("Empty text - nothing to synthesize")
 
-    synthesize(text, language=args.language, out_path=args.out)
+    synthesize(text, language=args.language, out_path=args.out, style=args.style)
 
 
 if __name__ == "__main__":
