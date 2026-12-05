@@ -21,6 +21,7 @@ from captions import transcribe  # noqa: E402
 from render import render, load_style  # noqa: E402
 from voice import synthesize  # noqa: E402
 from qc import check_audio, QCError  # noqa: E402
+from images import gradient_background  # noqa: E402
 
 app = Flask(__name__)
 WORK = Path("work")
@@ -47,6 +48,7 @@ PAGE = """<!doctype html>
   <option value=en>English</option>
  </select>
  <input name=out placeholder="Output name (short.mp4)" value="short.mp4">
+ <label style="display:block;font-size:.95em"><input type=checkbox name=bg checked style="width:auto"> Gradient background with first line</label>
  <button>Render Short</button>
 </form>
 <div id=status></div>
@@ -69,7 +71,7 @@ f.onsubmit=async e=>{
 """
 
 
-def run_job(job_id: str, lyrics: str, language: str, out_name: str):
+def run_job(job_id: str, lyrics: str, language: str, out_name: str, use_bg: bool):
     job = JOBS[job_id]
     try:
         job_dir = WORK / job_id
@@ -84,7 +86,13 @@ def run_job(job_id: str, lyrics: str, language: str, out_name: str):
         lyrics_to_srt(lyrics_path, audio_duration_seconds(Path(audio)), srt)
 
         out = job_dir / (out_name or "short.mp4")
-        render(audio, srt_path=srt, out_path=str(out), style=load_style(None))
+        if use_bg:
+            first_line = next((l.strip() for l in lyrics.splitlines() if l.strip()), "")
+            bg = gradient_background(str(job_dir / "bg.png"), text=first_line)
+            render(audio, srt_path=srt, out_path=str(out), background=str(bg),
+                   style=load_style(None))
+        else:
+            render(audio, srt_path=srt, out_path=str(out), style=load_style(None))
         job["status"] = "done"
         job["out"] = out.name
     except (QCError, SystemExit) as e:
@@ -110,7 +118,8 @@ def start_render():
     threading.Thread(
         target=run_job,
         args=(job_id, lyrics, request.form.get("language", "te"),
-              request.form.get("out", "short.mp4")),
+              request.form.get("out", "short.mp4"),
+              request.form.get("bg") == "on"),
         daemon=True).start()
     return jsonify({"job": job_id})
 
