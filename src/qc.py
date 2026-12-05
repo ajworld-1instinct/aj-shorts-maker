@@ -41,13 +41,9 @@ def check_audio(audio_path, min_seconds: float = MIN_SECONDS,
         raise QCError(f"Audio QC: {duration:.2f}s is shorter than {min_seconds}s")
 
     proc = subprocess.run(
-        ["ffprobe", "-v", "error", "-f", "lavfi",
-         "-i", f"amovie={audio_path},volumedetect",
-         "-show_entries", "frame_tags=lavfi.volumedetect.max_volume",
-         "-of", "default=noprint_wrappers=1:nokey=1", "-read_intervals", "%+60",
-         str(audio_path)],
+        ["ffmpeg", "-i", str(audio_path), "-af", "volumedetect", "-f", "null", "-"],
         capture_output=True, text=True)
-    # volumedetect prints to stderr in filter mode; parse max_volume from stderr
+    # volumedetect prints to stderr; parse max_volume
     text = (proc.stdout or "") + (proc.stderr or "")
     max_vol = None
     for line in text.splitlines():
